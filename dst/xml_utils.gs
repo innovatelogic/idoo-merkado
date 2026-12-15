@@ -31,6 +31,7 @@ function walkXmlNode(node, context) {
 // Build xml node
 //----------------------------------------------------------------------------------------------
 function build_xml_node(node, context) {
+
   // ---------- Attributes ----------
   const attrs = node.getAttributes();
   for (let i = 0; i < attrs.length; i++) {
@@ -91,6 +92,7 @@ function walkXmlNode(node, context) {
   }
 }
 
+//----------------------------------------------------------------------------------------------
 function walk(node, context) {
   if (Array.isArray(node)) {
     return node.map(n => walk(n, context));
@@ -322,4 +324,83 @@ function TEST_applyExportRulesXML(){
   }
 
   console.log(`✅ ${get_caller_function_name()} Test passed`);
+}
+
+function walk_dfs(node, context, index = 0, prefix = "")
+{
+  if (!node){ return;}
+
+  const children = node.getChildren();
+
+
+  if (!children || children.length === 0){
+    const key = prefix ? `${prefix}_${index}` : `${index}`;
+    const raw_text = node.getText().trim();
+
+    if (raw_text !== '' && !isNaN(Number(raw_text))){
+      context[key] = Number(raw_text);
+    } else {
+      context[key] = raw_text;
+    }
+    return;
+  }
+
+  const attr = node.getAttribute("var_name") ;
+  const raw_val = attr ? attr.getValue() : null;
+  const var_name = raw_val ? String(raw_val).trim() : '';
+
+  const next_prefix = var_name ? (prefix ? `${prefix}_${var_name}` : var_name) : prefix;
+
+   for (let i = 0; i < children.length; i++) {
+    walk_dfs(children[i], context, i, next_prefix);
+  }
+}
+
+//----------------------------------------------------------------------------------------------
+function TEST_enrich_context(){
+
+  let context = {
+      CURR_USR_ID:"user@email.com",
+      CURR_USR_GROUP:"admin",
+      OFFER_ID: 1001,
+      SELL_PRICE: 101,
+      COUNT: 500
+  };
+
+  const xml_raw = `
+    <ctxt>
+      <prices prefix="PRICE_TIER">
+        <IF cond="\${CURR_USR_GROUP} == 'admin'">
+          <tier gen="var" name="default" prefix="DEF" curr="UAH">
+              <tier asis="" min="1" max="1000">\${SELL_PRICE:int}</tier> 
+              <tier asis="" min="1000">ceil5(\${SELL_PRICE:int} - 5)</tier>
+          </tier>
+          <tier gen="var" name="Prom" prefix="PROM" curr="UAH">
+                <tier>ceil5(\$(SELL_PRICE) * 1.25)</tier>
+          </tier>
+          <tier name="Rozetka" prefix="ROZETKA" curr="UAH">
+                <tier>ceil5(\$(SELL_PRICE) * 1.2)</tier>
+          </tier>
+        </IF>
+        <ELIF cond="\${CURR_USR_GROUP} == 'dealer'">
+          <skip>Not incuded</skip>
+        </ELIF>
+        <ELSE>
+          <skip>Not incuded</skip>
+        </ELSE>
+      </prices>
+  </ctxt>`;
+
+  const doc = XmlService.parse(xml_raw);
+  const xml_root = doc.getRootElement();
+
+  build_xml_tree(xml_root, context);
+/*
+  walk_dfs(xml_root, context);
+
+  if (!('PRICE_TIER_ROZETKA_0' in context)){
+    throw new Error(`Test failed. Expected PRICE_TIER_ROZETKA variable`);
+  }
+
+  console.log(result);*/
 }

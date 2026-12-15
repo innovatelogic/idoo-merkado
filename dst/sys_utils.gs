@@ -4,9 +4,6 @@
 //----------------------------------------------------------------------------------------------
 function get_caller_function_name() {
   const stack = new Error().stack.split("\n");
-  // stack[0] = "Error"
-  // stack[1] = at getCurrentFunctionName
-  // stack[2] = at testPriceExport  <-- we want this
   const callerLine = stack[2] || "";
   const match = callerLine.match(/at (\w+)/);
   return match ? match[1] : "unknown";

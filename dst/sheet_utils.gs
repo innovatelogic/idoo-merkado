@@ -29,3 +29,29 @@ function get_table_row_map(sh) {
   });
   return rows;
 }
+
+//----------------------------------------------------------------------------------------------
+function deserialize_data(ss, row_start = 2) {
+  if (!ss){
+    throw new Error('[deserialise_data] invalid input param');
+  }
+
+  const lastRow = ss.getLastRow();
+  const lastCol = ss.getLastColumn();
+
+  if (lastRow < row_start) { return []; }
+
+  return ss.getRange(row_start, 1, lastRow - row_start + 1, lastCol)
+                  .getValues()
+                  .filter(row => row.some(cell => cell !== '' && cell !== null));          
+}
+
+//----------------------------------------------------------------------------------------------
+function get_spreadsheet_table(spreadsheet_id, table_name){
+  var ss = SpreadsheetApp.openById(spreadsheet_id);
+  if (!ss) {  throw new Error(`[get_spreadsheet_table] Sheet "${spreadsheet_id}" not found!`); }
+  const sh = ss.getSheetByName(table_name);
+  if (!sh) {  throw new Error(`[get_spreadsheet_table] Table "${table_name}" not found!`); }
+  return sh;
+
+}

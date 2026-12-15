@@ -12,11 +12,16 @@
  */
 
 class User {
-  constructor(user_id, sheet_id, ctx, role = 0) {
+  constructor(user_id, sheet_id, ctx) { // , role = 0, group = '', accounts = []
+        if (!user_id || !sheet_id || !ctx) { throw new Error(`[User::constructor] invalid param`); }
+        
         this.user_id = user_id;
         this.sheet_id = sheet_id;
         this.ctx = ctx;
-        this.role = role;
+        this.role = String(ctx.role ?? '').toLowerCase();
+        this.group = ctx.group ?? '';
+        this.accounts = ctx.accounts ?? [];
+        this.payment_methods = get_payments_desc(ctx.payment_methods ?? []);
     }
 
     has_role(role) {
@@ -25,31 +30,30 @@ class User {
 
     spreadsheet(){
       if (this.sheet_id === null || this.sheet_id === '') { 
-        return null;
+        return null; 
       }
       const ss = SpreadsheetApp.openById(this.sheet_id);
-      if (!ss){
-        throw new Error(`[User::sheet] spreadsheet "${this.sheet_id}" not found`);
-      }
+      if (!ss) { throw new Error(`[User::sheet] spreadsheet "${this.sheet_id}" not found`); }
       return ss;
     }
 
     sheet(name){
-      /*if (this.sheet_id === null || this.sheet_id === '') { 
-        return null;
-      }
-      const ss = SpreadsheetApp.openById(this.sheet_id);
-      if (!ss){
-        throw new Error(`[User::sheet] spreadsheet "${this.sheet_id}" not found`);
-      }*/
-
       const ss = this.spreadsheet();
-
       const sh = ss.getSheetByName(name);
       if (!sh) {
         throw new Error(`[User::sheet] sheet "${name}" in spreadsheet "${this.sheet_id}" not found `);
       }
       return sh;
+    }
+
+    is_dealer(){
+      return this.group.startsWith("dealer");
+    }
+
+    get_org_hierarchy(){
+      if (this.group == "owner" || this.group == "manager_L0") { return 0; }
+      if (this.is_dealer() || this.group == "manager_L1") { return 1; }
+      throw new Error("[User::get_org_hierarchy] invalid org hierarchy");
     }
 };
 
@@ -72,9 +76,7 @@ function deserialize_users(spreadsheet_id = "1QjpZXzhDAZqxbDVc3yAxWnH0Qa-DTrf2B7
   var table_name = "users";
   const sh = ss.getSheetByName(table_name);
 
-  if (!sh) { 
-    throw new Error(`Sheet "${table_name}" not found!`);
-  }
+  if (!sh) {  throw new Error(`Sheet "${table_name}" not found!`);}
   
   const lastRow = sh.getLastRow();
   const lastCol = sh.getLastColumn();
@@ -87,13 +89,20 @@ function deserialize_users(spreadsheet_id = "1QjpZXzhDAZqxbDVc3yAxWnH0Qa-DTrf2B7
 
   const users = new Map();
 
+  const _idx_user_id = headers['user_id'];
+  const _idx_sheet_id = headers['sheet_id'];
+  const _idx_user_ctx = headers['user_ctx'];
+  const _idx_user_role = headers['role'];
+  const _idx_group = headers['group'];
+
   data.forEach(row => {
     try {
-      users.set(row[headers['user_id']], 
-                new User(row[headers['user_id']],
-                         row[headers['sheet_id']],
-                         row[headers['user_ctx']],
-                         row[headers['role']]));
+      users.set(row[_idx_user_id], 
+                new User(row[_idx_user_id],
+                         row[_idx_sheet_id],
+                         row[_idx_user_ctx],
+                         row[_idx_user_role],
+                         row[_idx_group]));
     } catch (e) {
       Logger.log(`Row failed: ${e.message}`);
     }
@@ -109,23 +118,17 @@ function deserialize_user(curr_user_id, curr_spreadsheet_id, users_spreadsheet_i
   var table_name = "users";
   const ss = sh.getSheetByName(table_name);
 
-  if (!ss) { 
-    throw new Error(`[deserialize_user] Sheet "${table_name}" not found!`);
-  }
+  if (!ss) { throw new Error(`[deserialize_user] Sheet "${table_name}" not found!`); }
 
-  const desc = get_user_desc(ss, curr_user_id);
-
+  const desc = get_user_raw(ss, curr_user_id);
   if (!desc){
     throw new Error(`[deserialize_user] User not found!`);
   }
 
-  const current = desc[curr_spreadsheet_id];
-
-  if (!current){
-    throw new Error(`[deserialize_user] Spreadsheet "${curr_spreadsheet_id}" not found!`);
-  }
+  const raw_ctx = desc[curr_spreadsheet_id];
+  if (!raw_ctx) { throw new Error(`[deserialize_user] Spreadsheet "${curr_spreadsheet_id}" not found!`); }
   
-  return new User(curr_user_id, curr_spreadsheet_id, current, current.role);
+  return new User(curr_user_id, curr_spreadsheet_id, raw_ctx);
 }
 
 //----------------------------------------------------------------------------------------------
@@ -135,6 +138,95 @@ function get_current_user(){
   const users_spreadsheet_id = "1QjpZXzhDAZqxbDVc3yAxWnH0Qa-DTrf2B7wg9fDyfDk";
 
   return deserialize_user(curr_user_id, curr_spreadsheet_id, users_spreadsheet_id);
+}
+
+//----------------------------------------------------------------------------------------------
+function get_owner_user() {
+  const curr_user_id = "yurii.hunko@idoo.work";
+  const curr_spreadsheet_id = SpreadsheetApp.getActiveSpreadsheet().getId();
+  const users_spreadsheet_id = "1QjpZXzhDAZqxbDVc3yAxWnH0Qa-DTrf2B7wg9fDyfDk";
+
+  return deserialize_user(curr_user_id, curr_spreadsheet_id, users_spreadsheet_id);
+}
+
+//----------------------------------------------------------------------------------------------
+function get_user_raw(ss, user_id) {
+  if (!ss || !user_id) { throw new Error(`[get_user_desc] invalid input param`); }
+
+  const lastRow = ss.getLastRow();
+  const lastCol = ss.getLastColumn();
+  if (lastRow < 2) { return []; }
+
+  const headers = get_table_header_map_sheet(ss);
+  const data = ss.getRange(2, 1, lastRow - 1, lastCol)
+                  .getValues()
+                  .filter(row => row.some(cell => cell !== '' && cell !== null));
+
+  const row = data.find(r => r[headers['user_id']] === user_id);
+
+  if (!row) { throw new Error(`[get_user_desc] User "${user_id}" not found! `); }
+
+  return JSON.parse(row[headers['user_ctx']]);
+}
+
+function get_usr_ctx(ss, user_email_id){
+  return get_user_raw(ss, user_email_id);
+}
+
+//----------------------------------------------------------------------------------------------
+var UserRole = User.Role;
+if (typeof module !== "undefined" && module.exports) {
+    module.exports = { User,
+                       UserRole,
+                       get_current_user,
+                       request_root_spreadsheet };
+}
+
+//----------------------------------------------------------------------------------------------
+function get_active_users_ids(app_id, users_spreadsheet_id = "1QjpZXzhDAZqxbDVc3yAxWnH0Qa-DTrf2B7wg9fDyfDk") {
+  var sh = SpreadsheetApp.openById(users_spreadsheet_id);
+  const table_name = 'users';
+  const ss = sh.getSheetByName(table_name);
+
+  if (!ss) { throw new Error(`[get_users_for_app] Sheet "${table_name}" not found!`); }
+
+  const lastRow = ss.getLastRow();
+  const lastCol = ss.getLastColumn();
+  if (lastRow < 2) return [];
+
+  const headers = get_table_header_map_sheet(ss);
+  const data = ss.getRange(2, 1, lastRow - 1, lastCol)
+                  .getValues()
+                  .filter(row => row.some(cell => cell !== '' && cell !== null));
+
+  const users = [];
+
+  const _idx_user_id = headers['user_id'];
+  const _idx_user_ctx = headers['user_ctx'];
+
+  data.forEach(row => {
+    const user_id = row[_idx_user_id];
+    const raw_ctx = row[_idx_user_ctx];
+
+    if (!raw_ctx || user_id === '' || user_id === null || user_id === undefined) { return; }
+
+    try {
+      const js = JSON.parse(raw_ctx);
+      if (js && app_id in js && !users.includes(user_id)){
+        users.push(user_id);
+      }
+    } catch (e) {
+      Logger.log(`[get_active_users_ids] Row failed: ${e.message}`);
+    }
+  });
+  return users;
+}
+
+//----------------------------------------------------------------------------------------------
+function TEST_get_active_user_ids(){
+  const curr_spreadsheet_id = "1ygEPOsFbzveVtx90pWYMkiOlZJdbOc7HJiLaGN3vKZM";
+  const users = get_active_users_ids(curr_spreadsheet_id);
+  console.log(users);
 }
 
 //----------------------------------------------------------------------------------------------
@@ -150,37 +242,16 @@ function TEST_deserialize_user()
 }
 
 //----------------------------------------------------------------------------------------------
-function get_user_desc(ss, user_id) {
+function TEST_deserialize_xbat_user()
+{
+  const curr_user_id = "dev.user@idoo.work";
+  const curr_spreadsheet_id = "1KAO7956nA8VYf-X8KkV2duCAYm8AlQ0lNjrNf5GvUHU";
+  const users_spreadsheet_id = "1QjpZXzhDAZqxbDVc3yAxWnH0Qa-DTrf2B7wg9fDyfDk";
 
-  if (!ss || !user_id) { 
-    throw new Error(`[get_user_desc] invalid input param`);
-  }
+  const user = deserialize_user(curr_user_id, curr_spreadsheet_id, users_spreadsheet_id);
 
-  const lastRow = ss.getLastRow();
-  const lastCol = ss.getLastColumn();
-  if (lastRow < 2) return [];
-
-  const headers = get_table_header_map_sheet(ss);
-  const data = ss.getRange(2, 1, lastRow - 1, lastCol)
-                  .getValues()
-                  .filter(row => row.some(cell => cell !== '' && cell !== null));
-
-  const row = data.find(r => r[headers['user_id']] === user_id);
-
-  if (!row) { throw new Error(`[get_user_desc] User not found!`); }
-
-  return JSON.parse(row[headers['user_ctx']]);
+  console.log(user);
 }
-
-//----------------------------------------------------------------------------------------------
-var UserRole = User.Role;
-if (typeof module !== "undefined" && module.exports) {
-    module.exports = { User,
-                       UserRole,
-                       get_current_user,
-                       request_root_spreadsheet };
-}
-
 
 //----------------------------------------------------------------------------------------------
 function TEST_User_rights()
@@ -231,6 +302,35 @@ function TEST_Request_Form()
     ]), User.Role.SELLER);
 
     //usr.request_root_spreadsheet();
+}
+
+//----------------------------------------------------------------------------------------------
+function TEST_CreateUserContextNullParam()
+{
+  let exceptionCaught = false;
+
+  try {
+    new User("curr_user_id", "curr_spreadsheet_id", null);
+  } catch (e) {
+    exceptionCaught = true;
+    console.log("Expected exception caught:", e.message);
+
+    if (!e.message.includes("[User::constructor] invalid param")) {  throw new Error("Unexpected exception: " + e.message);}
+  }
+
+  if (!exceptionCaught) { throw new Error("Expected constructor to throw an exception"); }
+}
+
+//----------------------------------------------------------------------------------------------
+function TEST_CreateUserContextEmpty() {
+  const user = new User("curr_user_id", "curr_spreadsheet_id", {});
+
+  if (user.role !== 0) { throw new Error(`Expected role=0, got ${user.role}`); }
+  if (user.group !== '') { throw new Error(`Expected group='', got '${user.group}'`); }
+
+  if (!Array.isArray(user.accounts) || user.accounts.length !== 0) {
+    throw new Error(`Expected accounts=[], got ${JSON.stringify(user.accounts)}` );
+  }
 }
 
 

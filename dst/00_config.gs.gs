@@ -63,7 +63,7 @@ function get_config_value_def(sh, json_path, val_if_not_exist) {
 //----------------------------------------------------------------------------------------------
 function get_config_value_throw_if_not_exist(sh, json_path) {
   
-  if (!sh) throw new Error(`[get_config_value_throw_if_not_exist] error: invalid input param`);
+  if (!sh) { throw new Error(`[get_config_value_throw_if_not_exist] error: invalid input param`); }
   const key = ".config";
   const rows = get_table_row_map(sh);
 
@@ -74,6 +74,16 @@ function get_config_value_throw_if_not_exist(sh, json_path) {
   const jdata = JSON.parse(sh.getRange(rows[key], 2).getValue());
 
   return impl_get_config_value_throw_if_no_exist(jdata, json_path);
+}
+
+//----------------------------------------------------------------------------------------------
+function get_config_value_by_key_throw_if_not(sh, key) {
+  if (!sh) { throw new Error(`[get_config_value_by_key_throw_if_not] error: invalid input param`); }
+  const rows = get_table_row_map(sh);
+  if (!(key in rows)){
+    throw new Error(`[get_config_value_by_key_throw_if_not] error: no "${key}" found!`);
+  }
+  return sh.getRange(rows[key], 2).getValue();
 }
 
 //----------------------------------------------------------------------------------------------

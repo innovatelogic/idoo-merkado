@@ -1,10 +1,18 @@
 {
   "timeZone": "Europe/Warsaw",
-  "dependencies": {},
   "exceptionLogging": "STACKDRIVER",
   "runtimeVersion": "V8",
+  "dependencies": {
+    "libraries": [
+      {
+        "userSymbol": "xmlego",
+        "libraryId": "14CvnclAcNeeM3uNGF3wcL_Mj0krIJCtD9BIwGnFDPqGUr-FNN5DCbk-x",
+        "version": "17"
+      }
+    ]
+  },
   "webapp": {
     "executeAs": "USER_DEPLOYING",
-    "access": "MYSELF"
+    "access": "ANYONE"
   }
 }

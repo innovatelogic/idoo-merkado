@@ -45,7 +45,7 @@ function update_context_with(headers, row_data, context) {
     context.DELIVERY_COUNT = delivery_count;
   }
 
-  const images_raw = row_data[headers['Images']];
+  /*const images_raw = row_data[headers['Images']];
 
   if (images_raw){
     // remove inherited IMG_* entries
@@ -63,7 +63,7 @@ function update_context_with(headers, row_data, context) {
     images.forEach((img, i) => {
       context[`IMG_${i}`] = img;
     });
-  }
+  }*/
   return context;
 }
 //----------------------------------------------------------------------------------------------
@@ -180,20 +180,22 @@ function _build_xml_tree(xml_node, context) {
 //----------------------------------------------------------------------------------------------
 function get_all_articuls(sh) {
 
-  if (!sh) throw new Error('[get_all_articuls] invalid param');
+  if (!sh) { throw new Error('[get_all_articuls] invalid param'); }
 
-  const lastRow = sh.getLastRow();
-  const lastCol = sh.getLastColumn();
-
+  //const lastRow = sh.getLastRow();
+  //const lastCol = sh.getLastColumn();
   //const headers = getColumnIndexes(table_name);
+
+  const data = deserialize_data(sh);
   const headers = get_table_header_map_sheet(sh);
 
-  if (lastRow < 2) return [];
-
+  //if (lastRow < 2) { return []; }
   // A–K → 11 columns
-  const data = sh.getRange(2, 1, lastRow - 1, lastCol)
-                 .getValues()
-                 .filter(row => row.some(cell => cell !== '' && cell !== null));
+  //const data = sh.getRange(2, 1, lastRow - 1, lastCol)
+  //               .getValues()
+  //               .filter(row => row.some(cell => cell !== '' && cell !== null));
+
+  
 
   const base_articlule_map = new Map();
 
@@ -327,23 +329,23 @@ function fill_item_context(headers, row_data){
 
   const bare_price = row_data[headers['Ціна поставки (UAH)']];
   const sell_price = row_data[headers['Sell Price (UA)']];
-  const sell_price_pl = row_data[headers['Sell Price (PL)']];
+  //const sell_price_pl = row_data[headers['Sell Price (PL)']];
   const price_rule_raw = row_data[headers['Price rule(UA)']];
   const delivery_count = row_data[headers['Delivering']];
 
-  const weight = row_data[headers['Weight (gr)']];
-  const type = row_data[headers['Type']];
+  //const weight = row_data[headers['Weight (gr)']];
+  //const type = row_data[headers['Type']];
 
   const count = row_data[headers['Count']];
   //const export_rules_raw = row[headers['Export Rules']];
-  const images_raw = row_data[headers['Images']];
+  //const images_raw = row_data[headers['Images']];
 
   const export_rules_raw = row_data[headers['Export Rules']];
 
-  const images = (images_raw || "")
-                    .split(/\r?\n/)
-                    .map(s => s.trim())
-                    .filter(Boolean); // remove empty lines
+  //const images = (images_raw || "")
+  //                  .split(/\r?\n/)
+  //                  .map(s => s.trim())
+  //                  .filter(Boolean); // remove empty lines
 
   let context = {
       OFFER_ID: offer_id,
@@ -355,16 +357,16 @@ function fill_item_context(headers, row_data){
       BARE_PRICE: bare_price,
       SELL_PRICE: sell_price,
       SELL_PRICE_UA: sell_price,
-      SELL_PRICE_PL: sell_price_pl,
+      //SELL_PRICE_PL: sell_price_pl,
       COUNT: count,
       DELIVERY_COUNT: delivery_count ? delivery_count : 0,
-      WEIGHT: weight,
-      TYPE: type
+      //WEIGHT: weight,
+      //TYPE: type
   };
 
-  images.forEach((img, i) => {
-    context[`IMG_${i}`] = img;
-  });
+  //images.forEach((img, i) => {
+  //  context[`IMG_${i}`] = img;
+  //});
 
   if (price_rule_raw && typeof price_rule_raw === "string") {
     try {
@@ -388,6 +390,55 @@ function fill_item_context(headers, row_data){
 }
 
 //----------------------------------------------------------------------------------------------
+function fill_item_context_not_null(headers, row_data, initial_ctx = {}) {
+  const context = { ...initial_ctx};
+
+  // Helper: only attaches to context if valid and non-empty
+  function setIfValid(key, val) {
+    if (val !== null && val !== undefined) {
+      if (typeof val === "string") {
+        const trimmed = val.trim();
+        if (trimmed !== "") context[key] = trimmed;
+      } else {
+        context[key] = val;
+      }
+    }
+  }
+
+  setIfValid('OFFER_ID', row_data[headers['offer_id']]);
+  setIfValid('BRAND', row_data[headers['Brand']]);
+  setIfValid('NAME', row_data[headers['Name']]);
+  setIfValid('MARKET_NAME', row_data[headers['Market Name']]);
+  setIfValid('CONDITION', row_data[headers['Condition']]);
+  setIfValid('AVAILABLE', row_data[headers['Available']]);
+  setIfValid('BARE_PRICE', row_data[headers['Ціна поставки (UAH)']]);
+  setIfValid('SELL_PRICE', row_data[headers['Sell Price (UA)']]);
+  setIfValid('SELL_PRICE_UA', row_data[headers['Sell Price (UA)']]);
+  setIfValid('COUNT', row_data[headers['Count']]);
+  setIfValid('DELIVERY_COUNT', row_data[headers['Delivering']]);
+
+  // Price rules
+  const price_rule_raw = row_data[headers['Price rule(UA)']];
+  if (price_rule_raw && typeof price_rule_raw === "string") {
+    try {
+      const json = JSON.parse(price_rule_raw);
+      const price_rule = apply_export_rules(json, context);
+
+      if (Array.isArray(price_rule)) {
+        price_rule.forEach((rule, i) => {
+          setIfValid(`RULE_MIN_${i}`, rule.min);
+          setIfValid(`RULE_MAX_${i}`, rule.max);
+          setIfValid(`RULE_PRICE_${i}`, rule.price);
+        });
+      }
+    } catch (e) {
+      // ignore parse error
+    }
+  }
+  return context;
+}
+
+//----------------------------------------------------------------------------------------------
 if (typeof module !== "undefined" && module.exports) {
     module.exports = { apply_export_rules,
                        get_all_articuls
@@ -400,17 +451,17 @@ if (typeof module !== "undefined" && module.exports) {
 function TEST_applyExportRulesXML(){
 
     let context = {
-      OFFER_ID: 1,
-      BRAND: "brand",
-      NAME: "name",
+      OFFER_ID: 1001,
+      BRAND: "_BRAND_",
+      NAME: "_NAME_",
       MARKET_NAME: "market_name",
       CONDITION: "used",
       AVAILABLE: "Available",
       BARE_PRICE: 3,
-      SELL_PRICE: 5,
+      SELL_PRICE: 101,
       SELL_PRICE_UA: 5,
       SELL_PRICE_PL: 4,
-      COUNT: 3,
+      COUNT: 500,
       DELIVERY_COUNT: 1,
       WEIGHT: 2,
       TYPE: "type",
@@ -419,21 +470,14 @@ function TEST_applyExportRulesXML(){
       IMG_2: "2.jpg",
       IMG_3: "3.jpg",
       IMG_4: "4.jpg",
-      IMG_5: "5.jpg"
+      IMG_5: "5.jpg",
+      RULE_MIN_0: 1,
+      RULE_MAX_0: 300,
+      RULE_MIN_1:300,
+      RULE_MAX_1:1000,
+      RULE_MIN_2:1000,
+      RULE_MAX_2:999999999
   };
-
-    const price_rule_raw = `[{"min":1, "max":300, "price":"ceil5(\${SELL_PRICE} * 1.2)"},
-                              {"min":300, "max":1000, "price":"ceil5(\${SELL_PRICE} * 1.15)"},
-                              {"min":1000, "max":999999999, "price":"ceil5(\${SELL_PRICE} * 1.1)"}]`;
-
-    const price_rule_json = JSON.parse(price_rule_raw);
-    const price_rule = apply_export_rules(price_rule_json, context);
-
-    price_rule.forEach((rule, i) =>{
-      context[`RULE_MIN_${i}`] = rule.min;
-      context[`RULE_MAX_${i}`] = rule.max;
-      context[`RULE_PRICE_${i}`] = rule.price;
-    });
 
     const xml_raw = `<g:export xmlns:g="http://example.com/google">
 
@@ -547,7 +591,7 @@ function TEST_applyExportRulesXML(){
     throw new Error(`Test failed. Expected \n ${expected} \n got >>>> \n ${result}`);
   }
 
-  console.log(`✅ ${getCallerFunctionName()} Test passed`);
+  console.log(`✅ Test passed`);
 }
 
 function TEST_BuildXMLTree()
